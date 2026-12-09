@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever any cached file changes.
-const VERSION = 'omok-v2';
+const VERSION = 'omok-v3';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'engine.js', 'engine-worker.js', 'recognize.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -7,7 +7,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
