@@ -88,7 +88,7 @@ test('tapping the mini board edits a point and re-analyzes', async () => {
 
 test('a result for an old board is never shown on a newer board', async () => {
   const page = await ctx.newPage();
-  await page.addInitScript(() => localStorage.setItem('omok.time', '3'));
+  await page.addInitScript(() => localStorage.setItem('omok.time.v2', '3'));
   await page.goto(`${srv.url}/#img=${b64('real/2-720.jpg')}`);
   await page.waitForFunction(() => document.body.dataset.state === 'thinking', null, { timeout: 30000 });
   await page.evaluate((h) => { location.hash = h; }, `img=${b64('real/3-720.jpg')}`);
@@ -98,5 +98,34 @@ test('a result for an old board is never shown on a newer board', async () => {
   assert.equal(await page.textContent('#move'), '…');
   await done(page);
   assert.equal(await page.evaluate(() => window.__omok.last.toMove), 1);
+  await page.close();
+});
+
+test('thinks for 10 seconds by default', async () => {
+  const page = await (await browser.newContext({ ...DEVICE, deviceScaleFactor: 1 })).newPage();
+  await page.goto(srv.url + '/');
+  assert.equal(await page.inputValue('#time'), '10');
+  assert.equal(await page.textContent('#time-value'), '10초');
+  await page.close();
+});
+
+test('a forced win shows the whole winning sequence on the screenshot', async () => {
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('omok.time.v2', '1'));
+  await page.goto(`${srv.url}/#img=${b64('real/1-720.jpg')}`);
+  await done(page);
+  const tap = (x, y) => page.click(`#mini [data-x="${x}"][data-y="${y}"]`);
+  for (const [x, y] of [[7, 7], [8, 7], [9, 7]]) await tap(x, y);          // black
+  for (const [x, y] of [[3, 3], [3, 9]]) { await tap(x, y); await tap(x, y); } // white
+  await page.click('#turn-black');
+  await page.waitForFunction(() => document.body.dataset.state === 'done'
+    && window.__omok.last?.toMove === 1 && (window.__omok.line?.length ?? 0) > 0, null, { timeout: 60000 });
+  assert.match(await page.textContent('#verdict'), /필승/);
+  const s = await page.evaluate(() => ({ line: window.__omok.line, drawn: window.__omok.lineDrawn }));
+  assert.ok(s.line.length >= 3, JSON.stringify(s.line));
+  assert.equal(s.drawn, s.line.length);
+  assert.ok(await page.isVisible('#sequence'));
+  const seq = await page.textContent('#sequence');
+  assert.match(seq, /→/);
   await page.close();
 });

@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever any cached file changes.
-const VERSION = 'omok-v1';
+const VERSION = 'omok-v2';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'engine.js', 'engine-worker.js', 'recognize.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',

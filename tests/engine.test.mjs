@@ -134,3 +134,33 @@ test('the turn toggle is honoured when it disagrees with the stone counts', asyn
   }), 2);
   assert.deepEqual(r2.move, { x: 11, y: 7 }, JSON.stringify(r2));
 });
+
+test('winningLine expands a forced win into a full sequence ending in five', async () => {
+  const board = boardOf({ black: [[7, 7], [8, 7], [9, 7]], white: [[3, 3], [3, 9], [12, 3]] });
+  const out = await page.evaluate(async (b) => {
+    const r = await window.engine.analyze(b, 1, 1000);
+    const line = await window.engine.winningLine(b, 1, r);
+    return { r, line };
+  }, board);
+  const { r, line } = out;
+  assert.ok(r.mateIn > 0);
+  assert.deepEqual({ x: line[0].x, y: line[0].y }, r.move);
+  assert.equal(line.length % 2, 1, 'ends on our move');
+  const after = board.map((row) => [...row]);
+  line.forEach((m, i) => {
+    assert.equal(m.color, i % 2 === 0 ? 1 : 2, 'colours alternate starting with us');
+    assert.equal(after[m.y][m.x], 0, 'each move is on an empty point');
+    after[m.y][m.x] = m.color;
+  });
+  const { hasFive } = await import('../web/engine.js');
+  assert.ok(hasFive(after), 'the line ends with five');
+});
+
+test('winningLine is empty when there is no forced win', async () => {
+  const board = boardOf({ black: [[7, 7], [6, 8]], white: [[8, 6]] });
+  const line = await page.evaluate(async (b) => {
+    const r = await window.engine.analyze(b, 2, 500);
+    return window.engine.winningLine(b, 2, r);
+  }, board);
+  assert.deepEqual(line, []);
+});
