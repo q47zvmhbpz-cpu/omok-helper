@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#1c1712">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <title>오목 도우미</title>
+</head>
+<body data-state="idle">
+  <header>
+    <h1>오목 도우미</h1>
+    <span id="engine-status" class="chip">엔진 준비 중…</span>
+  </header>
+
+  <main>
+    <section class="result">
+      <div class="headline">
+        <span class="label">추천</span>
+        <span id="move">–</span>
+        <span id="verdict"></span>
+      </div>
+      <p id="message">오목의달인 화면을 캡처해서 보내면 여기에 추천 수가 나와요.</p>
+      <p id="warning" hidden></p>
+      <canvas id="shot" width="10" height="10" aria-label="스크린샷과 추천 위치"></canvas>
+    </section>
+
+    <section class="controls">
+      <div class="row">
+        <span class="label">차례</span>
+        <div class="seg" role="group" aria-label="차례">
+          <button id="turn-black" type="button">● 흑</button>
+          <button id="turn-white" type="button">○ 백</button>
+        </div>
+      </div>
+      <div class="row">
+        <label class="label" for="time">계산 시간</label>
+        <input id="time" type="range" min="1" max="10" step="1" value="3">
+        <output id="time-value" for="time">3초</output>
+      </div>
+      <div class="row buttons">
+        <button id="paste" type="button">📋 붙여넣기</button>
+        <button id="pick" type="button">🖼️ 사진 선택</button>
+        <input id="file" type="file" accept="image/*" hidden>
+      </div>
+    </section>
+
+    <section class="mini-wrap">
+      <h2>인식된 판 <small>칸을 누르면 빈칸 → 흑 → 백 순서로 바뀌어요</small></h2>
+      <div id="mini" role="grid" aria-label="인식된 판"></div>
+    </section>
+  </main>
+
+  <footer>
+    엔진: <a href="https://github.com/dhbloo/rapfi">Rapfi</a> (GPL-3.0) · 렌주룰 15×15
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
