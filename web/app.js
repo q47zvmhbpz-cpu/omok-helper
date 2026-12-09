@@ -9,8 +9,10 @@ const state = {
   board: null,
   turnOverride: null,
   result: null,
+  gen: 0,           // bumped on every change that invalidates a running search
 };
-const omok = (window.__omok = { analyses: 0, last: null, ring: null, workers: 0 });
+const omok = (window.__omok = { analyses: 0, dropped: 0, last: null, ring: null, workers: 0 });
+const changed = () => { state.gen++; };
 
 // ---------- settings ----------
 const timeInput = $('time');
@@ -20,6 +22,7 @@ showTime();
 timeInput.addEventListener('input', showTime);
 timeInput.addEventListener('change', () => {
   localStorage.setItem('omok.time', timeInput.value);
+  changed();
   requestAnalysis();
 });
 
@@ -40,6 +43,8 @@ async function requestAnalysis() {
 }
 
 async function analyzeOnce() {
+  if (!state.board) return;
+  const gen = state.gen;
   const board = state.board.map((r) => [...r]);
   const toMove = currentToMove();
   setState('thinking');
@@ -53,6 +58,7 @@ async function analyzeOnce() {
   } catch (e) {
     result = { status: 'error', move: null, error: String(e) };
   }
+  if (gen !== state.gen || !state.board) { omok.dropped++; return; } // board changed meanwhile
   state.result = result;
   omok.last = { board, toMove, grid: state.grid, ...result };
   omok.workers = Engine.workerCount;
@@ -106,12 +112,14 @@ function handleScreenshot(canvas) {
   state.board = r.board;
   state.turnOverride = null;
   state.result = null;
+  changed();
   $('message').textContent = '';
   render();
   requestAnalysis();
 }
 
 function showError() {
+  changed();
   state.board = null;
   state.result = null;
   $('move').textContent = '–';
@@ -149,8 +157,8 @@ document.addEventListener('paste', (e) => {
   if (f) loadImage(URL.createObjectURL(f));
 });
 
-$('turn-black').addEventListener('click', () => { state.turnOverride = 1; render(); requestAnalysis(); });
-$('turn-white').addEventListener('click', () => { state.turnOverride = 2; render(); requestAnalysis(); });
+$('turn-black').addEventListener('click', () => { state.turnOverride = 1; changed(); render(); requestAnalysis(); });
+$('turn-white').addEventListener('click', () => { state.turnOverride = 2; changed(); render(); requestAnalysis(); });
 
 $('mini').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-x]');
@@ -158,6 +166,7 @@ $('mini').addEventListener('click', (e) => {
   const x = +b.dataset.x, y = +b.dataset.y;
   state.board[y][x] = (state.board[y][x] + 1) % 3;
   state.result = null;
+  changed();
   render();
   requestAnalysis();
 });

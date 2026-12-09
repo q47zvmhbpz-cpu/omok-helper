@@ -65,7 +65,72 @@ test('finished and full boards are reported without searching', async () => {
   assert.equal(r.status, 'gameover');
 });
 
+test('a crashed worker fails the pending analysis and the next one recovers', async () => {
+  const out = await page.evaluate(async () => {
+    const e = window.engine;
+    const b = Array.from({ length: 15 }, () => Array(15).fill(0));
+    b[7][7] = 1;
+    const p = e.analyze(b, 2, 3000).then(() => 'resolved', (err) => 'rejected: ' + err.message);
+    await new Promise((r) => setTimeout(r, 300));
+    e.worker.dispatchEvent(new Event('error'));
+    const first = await Promise.race([p, new Promise((r) => setTimeout(() => r('hung'), 2000))]);
+    const again = await e.analyze(b, 2, 500);
+    return { first, again: again.status };
+  });
+  assert.match(out.first, /^rejected/);
+  assert.equal(out.again, 'ok');
+});
+
 test('reuses one worker across analyses', async () => {
+  const before = await page.evaluate(() => window.Engine.workerCount);
   await analyze(boardOf({ black: [[7, 7]] }), 2, 500);
-  assert.equal(await page.evaluate(() => window.Engine.workerCount), 1);
+  await analyze(boardOf({ black: [[7, 7]] }), 2, 500);
+  assert.equal(await page.evaluate(() => window.Engine.workerCount), before);
+});
+
+// --- Stone order must not change whose move it is or which colour is renju-restricted.
+// Rapfi treats the first listed stone as black and the side after the last stone as to move.
+
+test('white to move wins with its four regardless of filler position', async () => {
+  // White four on row 7 (left end blocked); black four on row 12 (right end blocked).
+  const base = {
+    white: [[7, 7], [8, 7], [9, 7], [10, 7], [7, 12]],
+    black: [[6, 7], [3, 12], [4, 12], [5, 12], [6, 12]],
+  };
+  for (const filler of [[0, 0], [14, 14]]) {
+    const r = await analyze(boardOf({ ...base, black: [...base.black, filler] }), 2);
+    assert.deepEqual(r.move, { x: 11, y: 7 }, `filler ${filler}: ${JSON.stringify(r)}`);
+    assert.ok(r.mateIn > 0);
+  }
+});
+
+const doubleFour = (own, other, fillers) => ({
+  [own]: [[5, 7], [6, 7], [7, 7], [8, 4], [8, 5], [8, 6]],
+  [other]: [[4, 7], [8, 3], ...fillers],
+});
+
+test('white may win with a double four even when a white stone comes first', async () => {
+  const s = doubleFour('white', 'black', [[14, 14], [12, 14], [10, 14], [14, 12], [14, 10], [0, 14]]);
+  s.white.push([0, 0]);
+  const r = await analyze(boardOf(s), 2);
+  assert.deepEqual(r.move, { x: 8, y: 7 }, JSON.stringify(r));
+  assert.ok(r.mateIn > 0);
+});
+
+test('black never plays a forbidden double four even when a white stone comes first', async () => {
+  const s = doubleFour('black', 'white', [[0, 0], [14, 14], [0, 14], [14, 0]]);
+  const r = await analyze(boardOf(s), 1);
+  assert.equal(r.status, 'ok');
+  assert.notDeepEqual(r.move, { x: 8, y: 7 }, JSON.stringify(r));
+});
+
+test('the turn toggle is honoured when it disagrees with the stone counts', async () => {
+  // Only black stones, black to move (user override): black should win.
+  const r = await analyze(boardOf({ black: [[7, 7], [8, 7], [9, 7], [10, 7]] }), 1);
+  assert.ok(r.mateIn > 0, JSON.stringify(r));
+  // Equal counts but white to move (override): white completes its five.
+  const r2 = await analyze(boardOf({
+    white: [[7, 7], [8, 7], [9, 7], [10, 7], [0, 0]], black: [[6, 7], [3, 12], [4, 12], [5, 12], [6, 12]],
+  }), 2);
+  assert.deepEqual(r2.move, { x: 11, y: 7 }, JSON.stringify(r2));
 });

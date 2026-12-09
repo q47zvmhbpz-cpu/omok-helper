@@ -38,35 +38,93 @@ export function parseOutput(lines) {
   return { move, evalText, winRate, mateIn, status: move ? 'ok' : 'error' };
 }
 
+/**
+ * BOARD lines for Rapfi. Rapfi ignores colour in the 1/2 fields: the first stone
+ * listed is black, and it inserts passes so each stone matches its field; the side
+ * after the last stone is to move. So: black first, alternate colours, and end on
+ * an opponent stone (or a pass when the opponent has none).
+ */
+export function boardEntries(board, toMove) {
+  const stones = { 1: [], 2: [] };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const v = board[y][x];
+    if (v) stones[v].push([x, y, v]);
+  }
+  const seq = [];
+  for (let i = 0; i < Math.max(stones[1].length, stones[2].length); i++) {
+    if (stones[1][i]) seq.push(stones[1][i]);
+    if (stones[2][i]) seq.push(stones[2][i]);
+  }
+  const opp = 3 - toMove;
+  let trailingPass = false;
+  if (seq.length && seq[seq.length - 1][2] !== opp) {
+    let idx = -1;
+    for (let i = seq.length - 1; i > 0; i--) if (seq[i][2] === opp) { idx = i; break; }
+    if (idx > 0) seq.push(seq.splice(idx, 1)[0]);
+    else trailingPass = true;
+  }
+  const lines = seq.map(([x, y, v]) => `${x},${y},${v === toMove ? 1 : 2}`);
+  if (trailingPass) lines.push('-1,-1,2');
+  return lines;
+}
+
 export class Engine {
   static workerCount = 0;
 
   static async create(workerUrl = new URL('./engine-worker.js', import.meta.url)) {
     const e = new Engine();
-    e.worker = new Worker(workerUrl);
-    Engine.workerCount++;
+    e.workerUrl = workerUrl;
     e.nextId = 1;
     e.pending = new Map();
-    await new Promise((resolve, reject) => {
-      e.worker.onmessage = (ev) => {
-        const d = ev.data;
-        if (d.ready) { resolve(); return; }
-        if (d.error && d.id === undefined) { reject(new Error(d.error)); return; }
-        const p = e.pending.get(d.id);
-        if (!p) return;
-        e.pending.delete(d.id);
-        d.error ? p.reject(new Error(d.error)) : p.resolve(d.lines);
-      };
-      e.worker.onerror = (err) => reject(err);
-    });
+    await e.spawn();
     return e;
   }
 
-  send(cmds) {
+  /** Starts a worker and resolves once the WASM engine is loaded. */
+  spawn() {
+    const w = new Worker(this.workerUrl);
+    this.worker = w;
+    Engine.workerCount++;
+    this.ready = new Promise((resolve, reject) => {
+      w.onmessage = (ev) => {
+        const d = ev.data;
+        if (d.ready) { resolve(); return; }
+        if (d.error && d.id === undefined) { reject(new Error(d.error)); return; }
+        const p = this.pending.get(d.id);
+        if (!p) return;
+        this.pending.delete(d.id);
+        clearTimeout(p.timer);
+        d.error ? p.reject(new Error(d.error)) : p.resolve(d.lines);
+      };
+      const die = (ev) => {
+        const err = new Error(`engine worker failed: ${ev?.message || ev?.type || 'error'}`);
+        reject(err);
+        this.fail(w, err);
+      };
+      w.onerror = die;
+      w.onmessageerror = die;
+    });
+    return this.ready;
+  }
+
+  /** Rejects everything pending on worker w and drops it; the next request respawns. */
+  fail(w, err) {
+    if (this.worker !== w) return;
+    this.worker = null;
+    w.terminate();
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(err); }
+    this.pending.clear();
+  }
+
+  async send(cmds, timeoutMs) {
+    if (!this.worker) await this.spawn();
+    await this.ready;
+    const w = this.worker;
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, cmds });
+      const timer = setTimeout(() => this.fail(w, new Error('engine timeout')), timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      w.postMessage({ id, cmds });
     });
   }
 
@@ -76,20 +134,21 @@ export class Engine {
    * @param {number} timeMs thinking time
    */
   async analyze(board, toMove, timeMs) {
-    const stones = [];
-    let empty = 0;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const v = board[y][x];
-      if (!v) empty++;
-      else stones.push(`${x},${y},${v === toMove ? 1 : 2}`);
-    }
+    const empty = board.flat().filter((v) => !v).length;
     if (empty === 0 || hasFive(board)) {
       return { move: null, evalText: '', winRate: null, mateIn: null, status: 'gameover' };
     }
     const lines = await this.send([
       'START 15', 'INFO rule 4', `INFO timeout_turn ${Math.round(timeMs)}`, 'INFO timeout_match 100000000',
-      ['BOARD', ...stones, 'DONE'].join('\n'),
-    ]);
-    return parseOutput(lines);
+      ['BOARD', ...boardEntries(board, toMove), 'DONE'].join('\n'),
+    ], timeMs + 20000);
+    const result = parseOutput(lines);
+    // Rapfi answers an immediate five without search output; report it as a win.
+    if (result.move && board[result.move.y][result.move.x] === 0) {
+      const after = board.map((r) => [...r]);
+      after[result.move.y][result.move.x] = toMove;
+      if (hasFive(after)) Object.assign(result, { mateIn: 1, winRate: 1 });
+    }
+    return result;
   }
 }

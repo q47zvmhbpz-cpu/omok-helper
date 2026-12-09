@@ -85,3 +85,18 @@ test('tapping the mini board edits a point and re-analyzes', async () => {
   assert.equal(await page.evaluate(() => window.__omok.last.board[0][0]), 1);
   await page.close();
 });
+
+test('a result for an old board is never shown on a newer board', async () => {
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('omok.time', '3'));
+  await page.goto(`${srv.url}/#img=${b64('real/2-720.jpg')}`);
+  await page.waitForFunction(() => document.body.dataset.state === 'thinking', null, { timeout: 30000 });
+  await page.evaluate((h) => { location.hash = h; }, `img=${b64('real/3-720.jpg')}`);
+  // The search for screenshot 2 finishes while screenshot 3 is on screen: it must be dropped.
+  await page.waitForFunction(() => (window.__omok.dropped ?? 0) >= 1, null, { timeout: 30000 });
+  assert.equal(await page.evaluate(() => document.body.dataset.state), 'thinking');
+  assert.equal(await page.textContent('#move'), '…');
+  await done(page);
+  assert.equal(await page.evaluate(() => window.__omok.last.toMove), 1);
+  await page.close();
+});
