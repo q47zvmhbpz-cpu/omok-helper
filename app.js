@@ -68,6 +68,10 @@ function currentToMove() {
 // ---------- input ----------
 function readHash() {
   const h = location.hash.slice(1);
+  if (h === 'paste') {
+    $('message').textContent = '단축어가 화면을 복사해 두었어요. 📋 붙여넣기를 눌러 주세요.';
+    return;
+  }
   if (!h.startsWith('img=')) return;
   let data = h.slice(4);
   try { data = decodeURIComponent(data); } catch { /* keep raw */ }
@@ -228,5 +232,7 @@ function drawMini(move) {
   }
   $('mini').innerHTML = html;
 }
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 readHash();
