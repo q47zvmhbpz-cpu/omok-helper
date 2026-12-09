@@ -5,6 +5,8 @@
 - 사용: https://q47zvmhbpz-cpu.github.io/omok-helper/
 - 단축어 설정: [docs/shortcut.md](docs/shortcut.md)
 
+<img src="docs/screenshot.png" width="360" alt="실행 화면">
+
 ## 구조
 
 | 경로 | 내용 |
