@@ -1,0 +1,11 @@
+{
+  "_note": "Ground truth for 오목의달인 screenshots. Coordinates as shown on the board (A-O left to right, 1-15 bottom to top). grid = pixel position of A15 and spacing in the full-size image.",
+  "grid": { "x0": 77.5, "y0": 327.5, "d": 96.0, "width": 1499 },
+  "1.jpg": { "black": [], "white": [] },
+  "2.jpg": { "black": ["H8"], "white": [] },
+  "3.jpg": { "black": ["H8"], "white": ["G7"] },
+  "4.jpg": {
+    "black": ["H8", "I8", "K9", "I7", "J9", "J6", "G10", "F9", "H11"],
+    "white": ["G7", "H7", "J8", "K8", "I9", "G9", "H9", "K5", "E8"]
+  }
+}
