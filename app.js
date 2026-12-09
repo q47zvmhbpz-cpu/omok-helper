@@ -9,19 +9,20 @@ const state = {
   board: null,
   turnOverride: null,
   result: null,
+  line: [],         // full forced-win sequence when the engine found one
   gen: 0,           // bumped on every change that invalidates a running search
 };
-const omok = (window.__omok = { analyses: 0, dropped: 0, last: null, ring: null, workers: 0 });
+const omok = (window.__omok = { analyses: 0, dropped: 0, last: null, ring: null, workers: 0, line: [], lineDrawn: 0 });
 const changed = () => { state.gen++; };
 
 // ---------- settings ----------
 const timeInput = $('time');
-timeInput.value = localStorage.getItem('omok.time') || '3';
+timeInput.value = localStorage.getItem('omok.time.v2') || '10';
 const showTime = () => { $('time-value').textContent = `${timeInput.value}초`; };
 showTime();
 timeInput.addEventListener('input', showTime);
 timeInput.addEventListener('change', () => {
-  localStorage.setItem('omok.time', timeInput.value);
+  localStorage.setItem('omok.time.v2', timeInput.value);
   changed();
   requestAnalysis();
 });
@@ -51,15 +52,21 @@ async function analyzeOnce() {
   $('move').textContent = '…';
   $('verdict').textContent = '계산 중';
   $('verdict').className = '';
-  let result;
+  let result, line = [];
   try {
     const engine = await enginePromise;
     result = await engine.analyze(board, toMove, Number(timeInput.value) * 1000);
+    if (result.mateIn > 0 && gen === state.gen) {
+      $('verdict').textContent = '필승 수순 정리 중…';
+      line = await engine.winningLine(board, toMove, result);
+    }
   } catch (e) {
     result = { status: 'error', move: null, error: String(e) };
   }
   if (gen !== state.gen || !state.board) { omok.dropped++; return; } // board changed meanwhile
   state.result = result;
+  state.line = line;
+  omok.line = line;
   omok.last = { board, toMove, grid: state.grid, ...result };
   omok.workers = Engine.workerCount;
   omok.analyses++;
@@ -112,6 +119,7 @@ function handleScreenshot(canvas) {
   state.board = r.board;
   state.turnOverride = null;
   state.result = null;
+  state.line = [];
   changed();
   $('message').textContent = '';
   render();
@@ -197,13 +205,28 @@ function render() {
     else {
       $('move').textContent = toLabel(move.x, move.y);
       const side = toMove === 1 ? '흑' : '백';
-      if (r.mateIn > 0) { v.textContent = `${side} 필승!`; v.className = 'win'; }
+      if (r.mateIn > 0) {
+        const mine = state.line.length ? (state.line.length + 1) / 2 : Math.ceil(r.mateIn / 2);
+        v.textContent = `${side} 필승! ${mine}수 안에 승리`;
+        v.className = 'win';
+      }
       else if (r.mateIn < 0) { v.textContent = `${side} 불리 (상대 필승 수순)`; v.className = 'lose'; }
       else v.textContent = `${side} 승률 ${Math.round(r.winRate * 100)}%`;
     }
   }
+  renderSequence(r);
   drawShot(move);
   drawMini(move);
+}
+
+function renderSequence(r) {
+  const el = $('sequence');
+  const line = r && r.status === 'ok' && r.mateIn > 0 ? state.line : [];
+  if (!line.length) { el.hidden = true; return; }
+  const parts = line.map((m, i) => (i % 2 === 0 ? `<b>${toLabel(m.x, m.y)}</b>` : `(${toLabel(m.x, m.y)})`));
+  el.innerHTML = `필승 수순: ${parts.join(' → ')}`
+    + '<small>굵은 글자가 내 수, 괄호는 상대의 예상 응수예요. 상대가 예상대로 두면 다시 캡처하지 말고 다음 번호를 두세요. 다르게 두면 다시 캡처하세요.</small>';
+  el.hidden = false;
 }
 
 function drawShot(move) {
@@ -218,7 +241,25 @@ function drawShot(move) {
   const ctx = c.getContext('2d');
   ctx.drawImage(src, sx, sy, c.width, c.height, 0, 0, c.width, c.height);
   omok.ring = null;
+  omok.lineDrawn = 0;
   if (!move) return;
+  const line = state.result?.mateIn > 0 ? state.line : [];
+  line.forEach((m, i) => {
+    if (i === 0) return; // move 1 gets the big ring below
+    const cx = g.x0 + m.x * g.dx - sx, cy = g.y0 + m.y * g.dy - sy, rr = 0.36 * g.dx;
+    const mine = i % 2 === 0;
+    ctx.globalAlpha = mine ? 0.92 : 0.8;
+    ctx.fillStyle = mine ? '#ff2d1a' : '#ffffff';
+    ctx.strokeStyle = mine ? '#ffffff' : '#1f6feb';
+    ctx.lineWidth = Math.max(2, g.dx * 0.06);
+    ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = mine ? '#ffffff' : '#1f6feb';
+    ctx.font = `bold ${Math.round(g.dx * 0.42)}px -apple-system, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), cx, cy + 1);
+    omok.lineDrawn++;
+  });
   const x = g.x0 + move.x * g.dx, y = g.y0 + move.y * g.dy;
   const rad = 0.45 * g.dx;
   ctx.lineWidth = Math.max(3, g.dx * 0.09);
@@ -228,6 +269,13 @@ function drawShot(move) {
   ctx.beginPath(); ctx.arc(x - sx, y - sy, rad, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#ff2d1a';
   ctx.beginPath(); ctx.arc(x - sx, y - sy, g.dx * 0.1, 0, Math.PI * 2); ctx.fill();
+  if (line.length) {
+    ctx.font = `bold ${Math.round(g.dx * 0.42)}px -apple-system, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.strokeText('1', x - sx, y - sy - rad - g.dx * 0.18);
+    ctx.fillStyle = '#ff2d1a'; ctx.fillText('1', x - sx, y - sy - rad - g.dx * 0.18);
+    omok.lineDrawn++;
+  }
   omok.ring = { x, y };
 }
 

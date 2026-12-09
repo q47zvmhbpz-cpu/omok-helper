@@ -129,6 +129,31 @@ export class Engine {
   }
 
   /**
+   * Expands a forced win into the full expected sequence by asking the engine
+   * for each reply in turn (Rapfi prints only the first move of a mate line).
+   * @returns {{x:number,y:number,color:1|2}[]} empty unless it ends in our five
+   */
+  async winningLine(board, toMove, first, stepMs = 400) {
+    if (!first || first.status !== 'ok' || !first.move || !(first.mateIn > 0)) return [];
+    const b = board.map((r) => [...r]);
+    const line = [];
+    let side = toMove, move = first.move;
+    const maxPlies = Math.min(60, first.mateIn + 6);
+    for (let ply = 0; ply < maxPlies; ply++) {
+      if (b[move.y][move.x]) return [];
+      b[move.y][move.x] = side;
+      line.push({ x: move.x, y: move.y, color: side });
+      if (hasFive(b)) return side === toMove ? line : [];
+      side = 3 - side;
+      const r = await this.analyze(b, side, stepMs);
+      if (r.status !== 'ok' || !r.move) return [];
+      if (side === toMove && !(r.mateIn > 0)) return [];
+      move = r.move;
+    }
+    return [];
+  }
+
+  /**
    * @param {number[][]} board
    * @param {1|2} toMove side to move (1 black, 2 white)
    * @param {number} timeMs thinking time
