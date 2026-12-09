@@ -1,0 +1,4 @@
+../engine-config.toml@config.toml
+classical/model210901.bin@model210901.bin
+mix9svq/mix9svqrenju_bs15_black.bin.lz4@mix9svqrenju_bs15_black.bin.lz4
+mix9svq/mix9svqrenju_bs15_white.bin.lz4@mix9svqrenju_bs15_white.bin.lz4
